@@ -1,0 +1,10 @@
+
+streamlit
+pandas
+plotly
+PySide6
+matplotlib
+SQLAlchemy
+psycopg[binary]
+python-dotenv
+pyinstaller
