@@ -1,6 +1,5 @@
 
 import os
-import sqlite3
 from pathlib import Path
 from contextlib import contextmanager
 from functools import lru_cache
@@ -22,7 +21,7 @@ from sqlalchemy.engine import URL
 
 
 # --------------------------------------------------
-# 1. Load environment variables
+# 1. Load local environment variables
 # --------------------------------------------------
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -32,7 +31,32 @@ load_dotenv(PROJECT_ROOT / ".env", override=False)
 
 
 # --------------------------------------------------
-# 2. Define shared database structure
+# 2. Read configuration from Streamlit or local .env
+# --------------------------------------------------
+
+def get_setting(key, default=None):
+    """
+    Read configuration from Streamlit Cloud Secrets.
+    Fall back to local environment variables.
+    """
+
+    try:
+        import streamlit as st
+
+        value = st.secrets.get(key)
+
+        if value is not None:
+            return value
+
+    except Exception:
+        # Streamlit secrets may not exist when running locally.
+        pass
+
+    return os.getenv(key, default)
+
+
+# --------------------------------------------------
+# 3. Define shared database structure
 # --------------------------------------------------
 
 metadata = MetaData()
@@ -70,19 +94,24 @@ Index("idx_sales_product_id", sales_table.c.product_id)
 
 
 # --------------------------------------------------
-# 3. Create the database engine
+# 4. Create the database engine
 # --------------------------------------------------
 
 @lru_cache(maxsize=1)
 def get_engine():
-    backend = os.getenv("DATABASE_BACKEND", "sqlite").lower()
+
+    backend = str(
+        get_setting("DATABASE_BACKEND", "sqlite")
+    ).lower()
 
     if backend == "supabase":
-        password = os.getenv("SUPABASE_DB_PASSWORD")
+
+        password = get_setting("SUPABASE_DB_PASSWORD")
 
         if not password:
             raise RuntimeError(
-                "SUPABASE_DB_PASSWORD is missing from your .env file."
+                "SUPABASE_DB_PASSWORD is missing. "
+                "Configure it in Streamlit Secrets or your local .env file."
             )
 
         database_url = URL.create(
@@ -102,6 +131,7 @@ def get_engine():
         return engine
 
     if backend == "sqlite":
+
         DB_PATH.parent.mkdir(parents=True, exist_ok=True)
 
         engine = create_engine(
@@ -113,7 +143,10 @@ def get_engine():
         )
 
         @event.listens_for(engine, "connect")
-        def enable_sqlite_foreign_keys(dbapi_connection, connection_record):
+        def enable_sqlite_foreign_keys(
+            dbapi_connection,
+            connection_record
+        ):
             cursor = dbapi_connection.cursor()
             cursor.execute("PRAGMA foreign_keys=ON")
             cursor.close()
@@ -126,7 +159,7 @@ def get_engine():
 
 
 # --------------------------------------------------
-# 4. Shared connection function
+# 5. Shared connection function
 # --------------------------------------------------
 
 @contextmanager
@@ -137,6 +170,7 @@ def get_connection():
     Automatically commits successful operations
     and rolls back if an error occurs.
     """
+
     engine = get_engine()
 
     with engine.begin() as connection:
@@ -144,7 +178,7 @@ def get_connection():
 
 
 # --------------------------------------------------
-# 5. Initialize database tables
+# 6. Initialize database tables
 # --------------------------------------------------
 
 def initialize_database():
@@ -152,6 +186,7 @@ def initialize_database():
     Create missing tables without deleting or
     overwriting existing records.
     """
+
     engine = get_engine()
     metadata.create_all(engine)
 
@@ -162,7 +197,7 @@ def initialize_database():
 
 
 # --------------------------------------------------
-# 6. Get the active database type
+# 7. Get the active database type
 # --------------------------------------------------
 
 def get_database_type():
